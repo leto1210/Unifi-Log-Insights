@@ -209,3 +209,40 @@ def test_retention_cleanup_rdns_failure_isolated_from_log_retention(main_module,
     # rdns sweep failure logged as WARNING
     assert any(r.levelno == logging.WARNING and 'rdns_cache retention sweep failed' in r.message
                for r in caplog.records)
+
+
+# ── threat backfill queue prune ─────────────────────────────────────────────
+
+def test_retention_cleanup_prunes_threat_queue_with_general_retention(main_module):
+    """Each retention pass drops queued IPs unseen for the general retention."""
+    db = MagicMock()
+    main_module.Database.resolve_retention_days = MagicMock(
+        return_value=SimpleNamespace(general=30, dns=10))
+    db.run_retention_cleanup = MagicMock(return_value={
+        'status': 'complete', 'deleted_so_far': 0, 'error': None,
+    })
+    db.prune_threat_backfill_queue = MagicMock(return_value=0)
+
+    main_module._retention_cleanup(db)
+
+    db.prune_threat_backfill_queue.assert_called_once_with(30)
+
+
+def test_retention_cleanup_queue_prune_failure_isolated(main_module, caplog):
+    """A queue prune error is a warning and does not stop the rdns sweep."""
+    import logging
+    db = MagicMock()
+    main_module.Database.resolve_retention_days = MagicMock(
+        return_value=SimpleNamespace(general=30, dns=10))
+    db.run_retention_cleanup = MagicMock(return_value={
+        'status': 'complete', 'deleted_so_far': 0, 'error': None,
+    })
+    db.prune_threat_backfill_queue = MagicMock(side_effect=RuntimeError('db gone'))
+    db.cleanup_rdns_cache = MagicMock(return_value=0)
+
+    with caplog.at_level(logging.WARNING):
+        main_module._retention_cleanup(db)
+
+    assert any(r.levelno == logging.WARNING and 'Threat backfill queue prune failed' in r.message
+               for r in caplog.records)
+    db.cleanup_rdns_cache.assert_called_once_with()

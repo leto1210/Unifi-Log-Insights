@@ -1742,6 +1742,23 @@ class Database:
                 )
                 return [row[0] for row in cur.fetchall()]
 
+    def prune_threat_backfill_queue(self, retention_days: int) -> int:
+        """Drop queued IPs not seen within the log retention window.
+
+        A row only leaves the queue on a successful lookup, so IPs that never
+        came back piled up forever. Once their logs are gone a lookup patches
+        nothing, yet high-hit stale rows still win the ``hits DESC`` pull and
+        spend the daily AbuseIPDB budget. Returns the number of rows deleted.
+        """
+        with self.get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM threat_backfill_queue "
+                    "WHERE last_seen_at < NOW() - make_interval(days => %s)",
+                    [retention_days]
+                )
+                return cur.rowcount
+
     def delete_queue_rows(self, ips: list[str]):
         """Remove successfully processed IPs from the backfill queue."""
         if not ips:
