@@ -83,3 +83,27 @@ def test_min_queue_hits_env(monkeypatch):
     assert _min_queue_hits() == 1
     monkeypatch.setenv('ABUSEIPDB_MIN_HITS', 'bad')  # fallback
     assert _min_queue_hits() == 3
+
+
+def test_prune_threat_backfill_queue_deletes_rows_unseen_past_retention(monkeypatch):
+    """IPs unseen past log retention leave the queue, so they stop taking budget."""
+    from contextlib import contextmanager
+    from db import Database
+
+    cur = MagicMock(rowcount=47030)
+    cur.__enter__.return_value = cur
+    conn = MagicMock()
+    conn.cursor.return_value = cur
+    db = Database(conn_params={'user': 'unifi'})
+
+    @contextmanager
+    def fake_get_conn():
+        yield conn
+
+    monkeypatch.setattr(db, 'get_conn', fake_get_conn)
+
+    assert db.prune_threat_backfill_queue(30) == 47030
+    sql, params = cur.execute.call_args.args
+    assert sql.startswith("DELETE FROM threat_backfill_queue")
+    assert "last_seen_at < NOW() - make_interval(days => %s)" in sql
+    assert params == [30]

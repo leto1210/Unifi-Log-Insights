@@ -54,6 +54,17 @@ def _retention_cleanup(db: Database):
     except Exception as e:
         logger.warning("Stats rollup retention purge failed: %s", e)
 
+    # AbuseIPDB backfill queue: IPs unseen past log retention have nothing
+    # left to enrich, so stop them taking the daily lookup budget.
+    try:
+        cfg = Database.resolve_retention_days(db)
+        deleted = db.prune_threat_backfill_queue(cfg.general)
+        if deleted:
+            logger.info("Threat backfill queue: pruned %d IPs unseen for %d days",
+                        deleted, cfg.general)
+    except Exception as e:
+        logger.warning("Threat backfill queue prune failed: %s", e)
+
     # rdns_cache sweep — independent pass so a failure here is not misreported
     # as log-retention failure.
     try:
