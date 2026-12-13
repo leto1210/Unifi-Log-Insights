@@ -500,13 +500,12 @@ export async function fetchLatestRelease(currentVersion) {
     )
     if (!resp.ok) return null
     const data = await resp.json()
-    // Skip extension releases (ext-v*) — only match app releases (v*)
+    // Only match app releases (v*), not legacy ext-v* tags
     const appRelease = data.find(r => /^v\d/.test(r.tag_name))
     if (!appRelease) return null
     return { tag: appRelease.tag_name, url: appRelease.html_url, body: appRelease.body || '', prerelease: appRelease.prerelease }
   }
-  // Stable builds: /releases/latest may return ext-v* releases, so fetch
-  // a batch and find the first app release (v* without ext- prefix)
+  // Stable builds: fetch a batch and take the first non-prerelease app release (v*)
   const resp = await fetch(
     'https://api.github.com/repos/leto1210/Unifi-Log-Insights/releases?per_page=10'
   )
