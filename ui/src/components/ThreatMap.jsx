@@ -604,7 +604,11 @@ export default function ThreatMap({ maxFilterDays, flyTo, onFlyToDone }) {
       <div className="flex-1 flex min-h-0">
         {/* Map container */}
         <div className="flex-1 relative">
-          <div ref={mapContainer} className="absolute inset-0" />
+          {/* Sized with h-full, not `absolute inset-0`: MapLibre adds
+              `.maplibregl-map { position: relative }` to this element, and its
+              CSS (loaded with this lazy chunk, after index.css) beats Tailwind's
+              `.absolute` — the map then collapses to 0px and renders blank. */}
+          <div ref={mapContainer} className="h-full w-full" />
 
           {/* Empty state */}
           {!loading && geoData?.features?.length === 0 && !hasFlyToMarker && (
