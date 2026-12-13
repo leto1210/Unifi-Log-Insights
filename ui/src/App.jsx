@@ -521,7 +521,7 @@ export default function App() {
     return () => window.removeEventListener('drillToLogs', handler)
   }, [])
 
-  // Parse URL hash params (e.g. #logs?ip=1.2.3.4) for deep-linking from browser extension
+  // Parse URL hash params (e.g. #logs?ip=1.2.3.4) for deep-linking
   useEffect(() => {
     const hash = window.location.hash
     if (!hash.includes('?')) return

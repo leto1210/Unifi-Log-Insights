@@ -7,22 +7,19 @@ const INPUT_CLS = 'px-3 py-1.5 bg-black border border-gray-700 rounded text-sm t
 
 const DEFAULT_TOKEN_SCOPES = new Set(['logs.read', 'stats.read'])
 
-// Scopes the browser extension needs — locked when client_type is 'extension'
-const EXTENSION_REQUIRED_SCOPES = new Set(['health.read', 'settings.read', 'threats.read', 'stats.read', 'unifi.read'])
-
 const API_SCOPES = [
-  { id: 'logs.read', description: 'Read logs', clients: ['api', 'extension', 'mcp'] },
-  { id: 'stats.read', description: 'Read statistics', clients: ['api', 'extension', 'mcp'] },
-  { id: 'flows.read', description: 'Read flows', clients: ['api', 'extension', 'mcp'] },
-  { id: 'threats.read', description: 'Read threats', clients: ['api', 'extension', 'mcp'] },
-  { id: 'dashboard.read', description: 'Read dashboard', clients: ['api', 'extension', 'mcp'] },
-  { id: 'health.read', description: 'Health check', clients: ['api', 'extension', 'mcp'] },
-  { id: 'firewall.read', description: 'Read firewall', clients: ['api', 'extension', 'mcp'] },
+  { id: 'logs.read', description: 'Read logs', clients: ['api', 'mcp'] },
+  { id: 'stats.read', description: 'Read statistics', clients: ['api', 'mcp'] },
+  { id: 'flows.read', description: 'Read flows', clients: ['api', 'mcp'] },
+  { id: 'threats.read', description: 'Read threats', clients: ['api', 'mcp'] },
+  { id: 'dashboard.read', description: 'Read dashboard', clients: ['api', 'mcp'] },
+  { id: 'health.read', description: 'Health check', clients: ['api', 'mcp'] },
+  { id: 'firewall.read', description: 'Read firewall', clients: ['api', 'mcp'] },
   { id: 'firewall.write', description: 'Write firewall', clients: ['api'] },
   { id: 'firewall.syslog', description: 'Firewall syslog', clients: ['api'] },
-  { id: 'unifi.read', description: 'Read UniFi data', clients: ['api', 'extension', 'mcp'] },
-  { id: 'system.read', description: 'Read system info', clients: ['api', 'extension', 'mcp'] },
-  { id: 'settings.read', description: 'Read settings', clients: ['api', 'extension', 'mcp'] },
+  { id: 'unifi.read', description: 'Read UniFi data', clients: ['api', 'mcp'] },
+  { id: 'system.read', description: 'Read system info', clients: ['api', 'mcp'] },
+  { id: 'settings.read', description: 'Read settings', clients: ['api', 'mcp'] },
   { id: 'settings.write', description: 'Write settings', clients: ['api'] },
   { id: 'mcp.admin', description: 'MCP admin', clients: ['api', 'mcp'] },
 ]
@@ -129,7 +126,7 @@ export default function SettingsAPI() {
                 type="text"
                 value={tokenName}
                 onChange={e => setTokenName(e.target.value)}
-                placeholder={tokenClientType === 'extension' ? 'e.g. Chrome PC' : tokenClientType === 'mcp' ? 'e.g. Claude Desktop' : 'e.g. Grafana integration'}
+                placeholder={tokenClientType === 'mcp' ? 'e.g. Claude Desktop' : 'e.g. Grafana integration'}
                 className={`w-full max-w-sm ${INPUT_CLS}`}
               />
             </div>
@@ -141,40 +138,31 @@ export default function SettingsAPI() {
                   const type = e.target.value
                   setTokenClientType(type)
                   const allowed = new Set(API_SCOPES.filter(s => s.clients.includes(type)).map(s => s.id))
-                  if (type === 'extension') {
-                    setTokenScopes(new Set(EXTENSION_REQUIRED_SCOPES))
-                  } else {
-                    setTokenScopes(prev => new Set([...prev].filter(id => allowed.has(id))))
-                  }
+                  setTokenScopes(prev => new Set([...prev].filter(id => allowed.has(id))))
                 }}
                 className={INPUT_CLS}
               >
                 <option value="api">API</option>
-                <option value="extension">Extension</option>
                 <option value="mcp">MCP</option>
               </select>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-200 mb-2">Scopes</label>
               <div className="grid grid-cols-2 gap-2">
-                {visibleScopes.map(s => {
-                  const locked = tokenClientType === 'extension' && EXTENSION_REQUIRED_SCOPES.has(s.id)
-                  return (
-                    <label key={s.id} className={`flex items-start gap-2 text-sm ${locked ? 'text-gray-500 cursor-not-allowed' : 'text-gray-300'}`}>
-                      <input
-                        type="checkbox"
-                        checked={tokenScopes.has(s.id)}
-                        onChange={() => !locked && toggleScope(s.id)}
-                        disabled={locked}
-                        className="mt-0.5 ui-checkbox"
-                      />
-                      <span>
-                        <span className={`${locked ? 'text-gray-400' : 'text-gray-200'} font-medium`}>{s.description}{locked ? ' (required)' : ''}</span>
-                        <span className="block text-sm text-gray-500 font-mono">{s.id}</span>
-                      </span>
-                    </label>
-                  )
-                })}
+                {visibleScopes.map(s => (
+                  <label key={s.id} className="flex items-start gap-2 text-sm text-gray-300">
+                    <input
+                      type="checkbox"
+                      checked={tokenScopes.has(s.id)}
+                      onChange={() => toggleScope(s.id)}
+                      className="mt-0.5 ui-checkbox"
+                    />
+                    <span>
+                      <span className="text-gray-200 font-medium">{s.description}</span>
+                      <span className="block text-sm text-gray-500 font-mono">{s.id}</span>
+                    </span>
+                  </label>
+                ))}
               </div>
             </div>
             <div className="flex items-center gap-3 pt-1">
@@ -242,19 +230,6 @@ export default function SettingsAPI() {
         </div>
       </section>
 
-      <section>
-        <div className="rounded-lg border border-gray-700 bg-gray-950 p-5">
-          <h3 className="text-base text-gray-200 font-medium mb-2">Browser Extension</h3>
-          <p className="text-sm text-gray-400">
-            Create a token with <span className="font-mono">extension</span> client type and the scopes your extension needs.
-            Paste the token into the extension popup under "API Token".{' '}
-            <a href="https://github.com/leto1210/Unifi-Log-Insights/wiki" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 transition-colors">
-              Extension setup guide
-              <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
-            </a>
-          </p>
-        </div>
-      </section>
 
       {showTokenModal && (
         <TokenCreatedModal

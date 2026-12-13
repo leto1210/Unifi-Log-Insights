@@ -94,34 +94,6 @@ body:
     validations:
       required: true
 
-  - type: markdown
-    attributes:
-      value: |
-        ---
-        #### Browser Extension
-
-  - type: input
-    id: extension_version
-    attributes:
-      label: Extension Version
-      description: "Fill in if your bug is related to the browser extension. Found in your browser's extension management page (chrome://extensions or about:addons)"
-      placeholder: "e.g. 1.2.0"
-    validations:
-      required: false
-
-  - type: dropdown
-    id: extension_browser
-    attributes:
-      label: Browser
-      description: Which browser are you using the extension with?
-      options:
-        - Chrome
-        - Edge
-        - Firefox
-        - Other (specify in description)
-    validations:
-      required: false
-
   - type: textarea
     id: description
     attributes:

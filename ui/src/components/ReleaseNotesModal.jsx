@@ -54,13 +54,9 @@ export function isNewerVersion(latest, current) {
   return lPre > cPre
 }
 
-const TAB_APP = 'app'
-const TAB_EXT = 'extension'
-
 export default function ReleaseNotesModal({ latestRelease, onClose, currentVersion }) {
   const [allReleases, setAllReleases] = useState(null)
   const [loadingReleases, setLoadingReleases] = useState(false)
-  const [activeTab, setActiveTab] = useState(TAB_APP)
   const [selectedRelease, setSelectedRelease] = useState(null)
 
   useEffect(() => {
@@ -78,66 +74,38 @@ export default function ReleaseNotesModal({ latestRelease, onClose, currentVersi
       .finally(() => setLoadingReleases(false))
   }, [])
 
-  // Split releases by tag prefix
+  // App releases only (v*): GitHub still lists legacy ext-v* tags
   const appReleases = useMemo(
     () => allReleases?.filter(r => /^v\d/.test(r.tag)) || [],
     [allReleases]
   )
-  const extReleases = useMemo(
-    () => allReleases?.filter(r => r.tag.startsWith('ext-v')) || [],
-    [allReleases]
-  )
 
-  const tabReleases = activeTab === TAB_APP ? appReleases : extReleases
-
-  // Default to latestRelease (app) on the app tab, or first ext release on the ext tab
-  const defaultRelease = activeTab === TAB_APP
-    ? latestRelease
-    : extReleases[0] || null
-
-  const displayedRelease = selectedRelease || defaultRelease
-
-  // Reset selection when switching tabs
-  const handleTabChange = tab => {
-    setActiveTab(tab)
-    setSelectedRelease(null)
-  }
-
-  const tabCls = tab =>
-    tab === activeTab
-      ? 'px-3 py-1.5 rounded text-sm font-medium bg-gray-800 text-white transition-all'
-      : 'px-3 py-1.5 rounded text-sm font-medium text-gray-400 hover:text-gray-200 transition-all'
+  const displayedRelease = selectedRelease || latestRelease
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby="release-notes-title" className="bg-gray-950 border border-gray-700 rounded-lg shadow-xl max-w-2xl w-full mx-4 max-h-[70vh] flex flex-col" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700">
-          <div className="flex items-center gap-4">
-            <span id="release-notes-title" className="text-base font-semibold text-gray-200">Release Notes</span>
-            <nav className="flex items-center gap-0.5">
-              <button onClick={() => handleTabChange(TAB_APP)} className={tabCls(TAB_APP)}>App</button>
-              <button onClick={() => handleTabChange(TAB_EXT)} className={tabCls(TAB_EXT)}>Extension</button>
-            </nav>
-          </div>
+          <span id="release-notes-title" className="text-base font-semibold text-gray-200">Release Notes</span>
           <div className="flex items-center gap-3">
             {loadingReleases ? (
               <span className="text-sm text-gray-500">Loading...</span>
-            ) : tabReleases.length > 1 && (
+            ) : appReleases.length > 1 && (
               <div className="flex items-center gap-1.5">
                 <label htmlFor="release-select" className="text-sm text-gray-500">Version:</label>
                 <select
                   id="release-select"
                   value={displayedRelease?.tag || ''}
                   onChange={e => {
-                    const rel = tabReleases.find(r => r.tag === e.target.value)
-                    if (rel) setSelectedRelease(rel.tag === defaultRelease?.tag ? null : rel)
+                    const rel = appReleases.find(r => r.tag === e.target.value)
+                    if (rel) setSelectedRelease(rel.tag === latestRelease?.tag ? null : rel)
                   }}
                   className="px-2 py-1 bg-black border border-gray-600 rounded text-sm text-gray-300 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
                 >
-                  {tabReleases.map(r => (
+                  {appReleases.map(r => (
                     <option key={r.tag} value={r.tag}>
-                      {r.tag}{r.tag === tabReleases[0]?.tag ? ' (latest)' : ''}
+                      {r.tag}{r.tag === appReleases[0]?.tag ? ' (latest)' : ''}
                     </option>
                   ))}
                 </select>
@@ -147,8 +115,8 @@ export default function ReleaseNotesModal({ latestRelease, onClose, currentVersi
           </div>
         </div>
 
-        {/* Version warning — app tab only */}
-        {activeTab === TAB_APP && currentVersion && displayedRelease && isNewerVersion(displayedRelease.tag, currentVersion) && (
+        {/* Version warning */}
+        {currentVersion && displayedRelease && isNewerVersion(displayedRelease.tag, currentVersion) && (
           <div className="mx-4 mt-3 flex items-start gap-2 bg-yellow-500/10 border border-yellow-500/30 rounded px-3 py-2">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 text-yellow-400 shrink-0 mt-0.5">
               <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
