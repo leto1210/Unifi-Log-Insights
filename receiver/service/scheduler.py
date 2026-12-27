@@ -95,6 +95,21 @@ def _register_retention_job(db: Database):
                 cfg.time, cfg.source)
 
 
+def _run_due_jobs():
+    """Run every due job, isolating failures from each other and the thread.
+
+    Replaces schedule.run_pending(), which stops at the first job that raises:
+    that ends the scheduler thread, and catching it one level up would still
+    skip the other due jobs. A job that raises stays due, so it is retried on
+    the next tick (e.g. until the database is back).
+    """
+    for job in sorted(job for job in schedule.get_jobs() if job.should_run):
+        try:
+            job.run()
+        except Exception as e:
+            logger.error("Scheduled job %s failed, retrying next tick: %s", job, e)
+
+
 def _scheduler_tick(db: Database):
     """One iteration of the scheduler loop — extracted so tests can run it
     deterministically. Observes the retention-reload Event (set by the signal
@@ -109,7 +124,7 @@ def _scheduler_tick(db: Database):
             # An exception here would end the scheduler thread; retry next tick.
             logger.error("Retention job rebuild failed, retrying next tick: %s", e)
             _retention_reload_requested.set()
-    schedule.run_pending()
+    _run_due_jobs()
 
 
 def run_scheduler(db: Database, enricher: Enricher, blacklist_fetcher: BlacklistFetcher = None):
@@ -134,9 +149,9 @@ def run_scheduler(db: Database, enricher: Enricher, blacklist_fetcher: Blacklist
     schedule.every(WAN_REFRESH_INTERVAL_MINUTES).minutes.do(refresh_wan_ip)
     # Day partitions are created a week ahead; hourly retries cover lock timeouts.
     schedule.every().hour.do(_ensure_partitions, db=db)
-    _register_retention_job(db)
+    # Registered by the first tick, which retries if the database is unavailable.
+    _retention_reload_requested.set()
     schedule.every().day.at("04:00").do(pull_blacklist)
-    # auth_cleanup has its own internal try/except — no wrapper needed here.
     schedule.every().day.at("03:30").do(auth_cleanup)
 
     logger.info("Scheduler started — stats every %dm, WAN refresh every %dm, blacklist daily at 04:00, auth cleanup daily at 03:30",
