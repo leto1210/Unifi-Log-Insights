@@ -28,8 +28,7 @@ def _refresh_network_identity_from_logs(db: Database):
 
     When the persisted identity differs from what the parsers last loaded,
     they reload it so a newly learned WAN IP takes effect without a restart.
-    Never raises: schedule.run_pending() does not catch job exceptions, so
-    one would end the scheduler thread.
+    Never raises: the scheduler retries a job that raises on every tick.
     """
     global _loaded_identity
     try:

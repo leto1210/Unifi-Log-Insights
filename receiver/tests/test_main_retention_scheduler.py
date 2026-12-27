@@ -4,6 +4,7 @@ Covers: tagged job creation, replacement on re-register, tag isolation,
 Event initial state, and the Event-driven mailbox that keeps `schedule`
 mutation on one thread.
 """
+import datetime
 import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -152,6 +153,34 @@ def test_scheduler_tick_survives_rebuild_failure(main_module):
     main_module._scheduler_tick(db)
     assert list(schedule.get_jobs('retention'))[0].at_time.hour == 6
     assert not main_module._retention_reload_requested.is_set()
+
+
+def test_scheduler_tick_isolates_failing_job(main_module, caplog):
+    """A job that raises must not escape the tick (that would end the scheduler
+    thread), must not starve the other due jobs, and must be retried on the
+    next tick.
+    """
+    failing = MagicMock(side_effect=[RuntimeError('server closed the connection'), None])
+    failing.__name__ = 'failing'
+    healthy = MagicMock()
+    healthy.__name__ = 'healthy'
+    first = schedule.every().day.do(failing)
+    second = schedule.every().day.do(healthy)
+    now = datetime.datetime.now()
+    first.next_run = now - datetime.timedelta(minutes=2)
+    second.next_run = now - datetime.timedelta(minutes=1)
+
+    main_module._scheduler_tick(MagicMock())  # must not raise
+    healthy.assert_called_once_with()
+    assert 'server closed the connection' in caplog.text
+
+    main_module._scheduler_tick(MagicMock())
+    assert failing.call_count == 2, 'a failed job must be retried on the next tick'
+    healthy.assert_called_once_with()
+
+    main_module._scheduler_tick(MagicMock())
+    assert failing.call_count == 2, 'a job that succeeded must wait for its next slot'
+
 
 # ── rdns_cache retention sweep (issue #98) ──────────────────────────────────
 
