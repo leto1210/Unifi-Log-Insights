@@ -84,7 +84,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    UDP["UDP Packet<br>port 514"] --> RECV["SyslogReceiver.start()<br>dual-stack IPv4+IPv6<br>SO_RCVBUF=1MB"]
+    UDP["UDP Packet<br>port 514"] --> RECV["SyslogReceiver.start()<br>dual-stack IPv4+IPv6<br>SO_RCVBUF=4MB"]
     RECV --> DECODE["Decode UTF-8<br>errors=replace"]
     DECODE --> PARSE["parse_log(raw_log)"]
 

@@ -87,6 +87,25 @@ or:
 - SSL: for a self-signed cert set `UNIFI_VERIFY_SSL=false` (env) or untick "Verify SSL" in Settings.
 - Host: must include the scheme (`https://192.168.1.1`), no trailing slash.
 
+## Logs missing for about a minute after a restart
+
+When the receiver's port closes, a UniFi gateway stops sending for about 60 seconds (the `time-reopen` default of its syslog-ng), queues its logs, then sends them all at once. Logs arriving late after a restart is therefore normal. They are lost only if the burst does not fit in the UDP receive buffer.
+
+The receiver asks for 4 MB, but the Docker host's `net.core.rmem_max` caps it (often at 208 KB). If so, this warning appears at boot:
+
+```text
+UDP receive buffer capped at 425984 bytes: log bursts (e.g. after a restart) may be dropped.
+```
+
+Raise the limit **on the Docker host** (not in the container), make it persistent, then restart the container:
+
+```bash
+sudo sysctl -w net.core.rmem_max=4194304
+echo 'net.core.rmem_max=4194304' | sudo tee -a /etc/sysctl.conf
+```
+
+To count dropped packets, read the `RcvbufErrors` column: `docker exec unifi-log-insight grep ^Udp: /proc/net/snmp`.
+
 ## Container is running but `/api/health` hangs
 
 Almost always DB-side. Check:
