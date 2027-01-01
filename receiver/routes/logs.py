@@ -3,7 +3,7 @@
 import csv
 import io
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Query, HTTPException
@@ -11,17 +11,18 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from psycopg2.extras import RealDictCursor
 
+import stats_rollup
 from db import get_config, get_wan_ips_from_config
 from deps import get_conn, put_conn, enricher_db, ttl_cache
 from ip_identity import load_identity_config, annotate_record, annotate_ip
-from query_helpers import (build_log_query, validate_time_params,
+from query_helpers import (build_log_query, parse_time_range, validate_time_params,
                           device_name_client_lateral, device_name_device_lateral,
                           device_name_coalesce, sanitize_csv_cell)
 from services import get_service_description
 
-# `/api/logs` fires a COUNT(*) over the filtered `logs` table before every
-# page fetch. On 7d/30d ranges over 40 M+ rows that COUNT can breach the
-# 30 s pool statement_timeout. Cache identical (paginated + filtered)
+# `/api/logs` may need a COUNT(*) over the filtered `logs` table for its total
+# (see _count_logs for when it does not). On 7d/30d ranges over 40 M+ rows
+# that COUNT can breach the 30 s pool statement_timeout. Cache identical (paginated + filtered)
 # requests for a short window so switching time ranges back and forth in
 # the Log Stream UI is instant, and give the first hit a longer timeout.
 _LOGS_TTL_SECS = 15
@@ -32,6 +33,25 @@ _LOGS_STATEMENT_TIMEOUT = "90s"
 logger = logging.getLogger('api.logs')
 
 router = APIRouter()
+
+
+def _count_logs(cur, where, params, cutoff=None, rollup_filters=None):
+    """Total rows matching a log query, from the hourly rollup when it can answer.
+
+    rollup_filters: the log_type/direction/rule_action filters when they are the
+    only ones set besides the preset range starting at cutoff, else None. A raw
+    24h COUNT(*) reads ~100k blocks: 0.2 s warm, but over a minute on a cold cache.
+    """
+    if rollup_filters is not None:
+        span = stats_rollup.plan(cur, cutoff, datetime.now(timezone.utc))
+        if span:
+            dim_where, dim_params = build_log_query(
+                time_range=None, time_from=None, time_to=None, src_ip=None, dst_ip=None,
+                ip=None, rule_name=None, country=None, threat_min=None, search=None,
+                service=None, interface=None, include_time=False, **rollup_filters)
+            return sum(stats_rollup.counts(cur, cutoff, span, [], dim_where, dim_params).values())
+    cur.execute(f"SELECT COUNT(*) as total FROM logs WHERE {where}", params)
+    return cur.fetchone()['total']
 
 
 @router.get("/api/logs")
@@ -72,6 +92,13 @@ def get_logs(
         dst_port=dst_port, src_port=src_port, protocol=protocol,
     )
 
+    # The rollup knows only log_type/direction/rule_action, over preset ranges.
+    rollup_filters = None
+    if time_range and threat_min is None and not any((
+            time_to, src_ip, dst_ip, ip, rule_name, country, search, service,
+            interface, vpn_only, asn, dst_port, src_port, protocol)):
+        rollup_filters = {'log_type': log_type, 'direction': direction, 'rule_action': rule_action}
+
     # Whitelist sort columns
     allowed_sorts = {
         'timestamp', 'log_type', 'src_ip', 'dst_ip', 'src_port', 'dst_port',
@@ -85,15 +112,11 @@ def get_logs(
     conn = get_conn()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            # The COUNT(*) below is what hits the pool-wide 30 s
-            # statement_timeout on wide time ranges (7d/30d over 40 M+ rows).
+            # A raw COUNT(*) can hit the pool-wide 30 s statement_timeout on
+            # wide time ranges (7d/30d over 40 M+ rows).
             # SET LOCAL scopes to the current transaction only, so the
             # pooled connection returns to the 30 s baseline after commit.
             cur.execute(f"SET LOCAL statement_timeout = '{_LOGS_STATEMENT_TIMEOUT}'")
-            # Count total
-            cur.execute(f"SELECT COUNT(*) as total FROM logs WHERE {where}", params)
-            total = cur.fetchone()['total']
-
             # Fetch page, enriching with live device names from unifi_clients + unifi_devices
             cur.execute(
                 f"""WITH page AS (
@@ -112,6 +135,14 @@ def get_logs(
                 params + [per_page, offset]
             )
             rows = cur.fetchall()
+
+            if len(rows) < per_page and (rows or page == 1):
+                total = offset + len(rows)  # last page: nothing left to count
+            else:
+                total = _count_logs(
+                    cur, where, params,
+                    cutoff=parse_time_range(time_range) if rollup_filters else None,
+                    rollup_filters=rollup_filters)
 
         logs = [_serialize_log(row) for row in rows]
         _annotate_logs(logs)
