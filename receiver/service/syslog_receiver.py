@@ -2,6 +2,7 @@
 
 import logging
 import socket
+import sys
 import threading
 import time
 
@@ -13,6 +14,10 @@ from enrichment import Enricher
 from service.config import BATCH_SIZE, BATCH_TIMEOUT, SYSLOG_BUFFER_SIZE, SYSLOG_PORT
 
 logger = logging.getLogger('receiver')
+
+# UniFi gateways stop sending for ~60 s when the port closes (syslog-ng
+# time-reopen), then deliver the whole backlog at once: the buffer must hold it.
+UDP_RCVBUF_BYTES = 4 * 1024 * 1024
 
 
 class SyslogReceiver:
@@ -62,10 +67,7 @@ class SyslogReceiver:
         self.sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)  # dual-stack: accept IPv4 + IPv6
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 
-        # Set receive buffer to 1MB to handle bursts
-        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1048576)
-        actual_rcvbuf = self.sock.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)
-        logger.info("UDP socket SO_RCVBUF: requested=1048576, actual=%d", actual_rcvbuf)
+        self._size_receive_buffer()
 
         # Bind to all interfaces — syslog receivers must accept traffic from any
         # network the container is attached to (bridge, host, macvlan, LAN).
@@ -93,6 +95,18 @@ class SyslogReceiver:
                 # Check if batch needs flushing by timeout
                 self._maybe_flush_batch()
                 self._maybe_log_heartbeat()
+
+    def _size_receive_buffer(self):
+        """Request a large UDP receive buffer; warn when the kernel caps it."""
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, UDP_RCVBUF_BYTES)
+        actual = self.sock.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)
+        logger.info("UDP socket SO_RCVBUF: requested=%d, actual=%d", UDP_RCVBUF_BYTES, actual)
+        # Linux reports twice the size it granted (bookkeeping overhead).
+        granted = actual // 2 if sys.platform == 'linux' else actual
+        if granted < UDP_RCVBUF_BYTES:
+            logger.warning("UDP receive buffer capped at %d bytes: log bursts (e.g. after a restart) "
+                           "may be dropped. On the Docker host, set net.core.rmem_max=%d",
+                           granted, UDP_RCVBUF_BYTES)
 
     def stop(self):
         """Stop the receiver and flush remaining logs."""
