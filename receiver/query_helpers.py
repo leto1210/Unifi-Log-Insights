@@ -134,8 +134,13 @@ def build_log_query(
     dst_port: Optional[str] = None,
     src_port: Optional[str] = None,
     protocol: Optional[str] = None,
+    include_time: bool = True,
 ) -> tuple[str, list]:
-    """Build WHERE clause and params from filters."""
+    """Build WHERE clause and params from filters.
+
+    include_time=False leaves the timestamp bounds out, for callers that bind
+    their own (stats_rollup.counts()).
+    """
     conditions = []
     params = []
 
@@ -145,9 +150,10 @@ def build_log_query(
         conditions.append(f"log_type IN ({placeholders})")
         params.extend(types)
 
-    time_conds, time_params = build_time_conditions(time_range, time_from, time_to)
-    conditions.extend(time_conds)
-    params.extend(time_params)
+    if include_time:
+        time_conds, time_params = build_time_conditions(time_range, time_from, time_to)
+        conditions.extend(time_conds)
+        params.extend(time_params)
 
     if src_ip:
         negated, val = _parse_negation(src_ip)
