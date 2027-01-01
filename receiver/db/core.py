@@ -1810,6 +1810,11 @@ class Database:
         """Targeted: copy threat data from ip_threats to logs for specific IPs.
 
         Two passes (src_ip, dst_ip) with WAN IP exclusion.
+
+        The IP list is repeated on the logs column on purpose: PostgreSQL does
+        not carry ``t.ip = ANY(...)`` across the join, and without it the
+        planner may read every blocked row of every partition (75 min on prod)
+        instead of probing the partial (src_ip) / (dst_ip) indexes.
         """
         if not ips:
             return 0
@@ -1829,12 +1834,13 @@ class Database:
                     "    abuse_is_tor = COALESCE(logs.abuse_is_tor, t.abuse_is_tor) "
                     "FROM ip_threats t "
                     "WHERE logs.src_ip = t.ip "
+                    "  AND logs.src_ip = ANY(%s::inet[]) "
                     "  AND t.ip = ANY(%s::inet[]) "
                     "  AND NOT (logs.src_ip = ANY(%s::inet[])) "
                     "  AND logs.threat_score IS NULL "
                     "  AND logs.log_type = 'firewall' "
                     "  AND logs.rule_action = 'block'",
-                    [ips, wan_ips]
+                    [ips, ips, wan_ips]
                 )
                 total += cur.rowcount
                 # Pass 2: dst_ip
@@ -1850,12 +1856,13 @@ class Database:
                     "    abuse_is_tor = COALESCE(logs.abuse_is_tor, t.abuse_is_tor) "
                     "FROM ip_threats t "
                     "WHERE logs.dst_ip = t.ip "
+                    "  AND logs.dst_ip = ANY(%s::inet[]) "
                     "  AND t.ip = ANY(%s::inet[]) "
                     "  AND NOT (logs.dst_ip = ANY(%s::inet[])) "
                     "  AND logs.threat_score IS NULL "
                     "  AND logs.log_type = 'firewall' "
                     "  AND logs.rule_action = 'block'",
-                    [ips, wan_ips]
+                    [ips, ips, wan_ips]
                 )
                 total += cur.rowcount
         return total
@@ -1864,7 +1871,8 @@ class Database:
         """Targeted: copy abuse detail from ip_threats to logs for specific IPs.
 
         Only updates rows that have a threat_score but are missing abuse detail.
-        Two passes (src_ip, dst_ip) with WAN IP exclusion.
+        Two passes (src_ip, dst_ip) with WAN IP exclusion. The IP list is
+        repeated on the logs column, see patch_from_cache_for_ips.
         """
         if not ips:
             return 0
@@ -1891,6 +1899,7 @@ class Database:
                     "    END "
                     "FROM ip_threats t "
                     "WHERE logs.src_ip = t.ip "
+                    "  AND logs.src_ip = ANY(%s::inet[]) "
                     "  AND t.ip = ANY(%s::inet[]) "
                     "  AND NOT (logs.src_ip = ANY(%s::inet[])) "
                     "  AND logs.threat_score IS NOT NULL "
@@ -1900,7 +1909,7 @@ class Database:
                     "       OR t.abuse_is_whitelisted IS NOT NULL OR t.abuse_is_tor IS NOT NULL) "
                     "  AND logs.log_type = 'firewall' "
                     "  AND logs.rule_action = 'block'",
-                    [ips, wan_ips]
+                    [ips, ips, wan_ips]
                 )
                 total += cur.rowcount
                 # Pass 2: dst_ip
@@ -1923,6 +1932,7 @@ class Database:
                     "    END "
                     "FROM ip_threats t "
                     "WHERE logs.dst_ip = t.ip "
+                    "  AND logs.dst_ip = ANY(%s::inet[]) "
                     "  AND t.ip = ANY(%s::inet[]) "
                     "  AND NOT (logs.dst_ip = ANY(%s::inet[])) "
                     "  AND logs.threat_score IS NOT NULL "
@@ -1932,7 +1942,7 @@ class Database:
                     "       OR t.abuse_is_whitelisted IS NOT NULL OR t.abuse_is_tor IS NOT NULL) "
                     "  AND logs.log_type = 'firewall' "
                     "  AND logs.rule_action = 'block'",
-                    [ips, wan_ips]
+                    [ips, ips, wan_ips]
                 )
                 total += cur.rowcount
         return total
