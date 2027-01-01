@@ -2,6 +2,7 @@
 
 import logging
 import socket
+import sys
 import threading
 import time
 
@@ -100,10 +101,12 @@ class SyslogReceiver:
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, UDP_RCVBUF_BYTES)
         actual = self.sock.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)
         logger.info("UDP socket SO_RCVBUF: requested=%d, actual=%d", UDP_RCVBUF_BYTES, actual)
-        if actual < UDP_RCVBUF_BYTES:
+        # Linux reports twice the size it granted (bookkeeping overhead).
+        granted = actual // 2 if sys.platform == 'linux' else actual
+        if granted < UDP_RCVBUF_BYTES:
             logger.warning("UDP receive buffer capped at %d bytes: log bursts (e.g. after a restart) "
                            "may be dropped. On the Docker host, set net.core.rmem_max=%d",
-                           actual, UDP_RCVBUF_BYTES)
+                           granted, UDP_RCVBUF_BYTES)
 
     def stop(self):
         """Stop the receiver and flush remaining logs."""

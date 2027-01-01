@@ -11,14 +11,16 @@ from service import syslog_receiver as receiver_module
 WANTED = receiver_module.UDP_RCVBUF_BYTES
 
 
-@pytest.mark.parametrize('actual, warns', [
-    (425984, True),       # default net.core.rmem_max (212992), doubled by Linux
-    (WANTED, False),
-    (WANTED * 2, False),  # rmem_max raised: Linux reports twice the request
+@pytest.mark.parametrize('platform, actual, warns', [
+    ('linux', 425984, True),       # default net.core.rmem_max (212992), doubled
+    ('linux', WANTED, True),       # rmem_max at half the request, doubled
+    ('linux', WANTED * 2, False),  # full request granted, doubled
+    ('darwin', WANTED, False),     # other platforms report the plain size
 ])
-def test_warns_only_when_kernel_caps_buffer(monkeypatch, caplog, actual, warns):
+def test_warns_only_when_kernel_caps_buffer(monkeypatch, caplog, platform, actual, warns):
     """A capped buffer logs a warning naming the host setting; a full one does not."""
     monkeypatch.setattr(receiver_module, 'get_config', lambda db, key, default=None: default)
+    monkeypatch.setattr(receiver_module.sys, 'platform', platform)
     receiver = receiver_module.SyslogReceiver(MagicMock(), MagicMock())
     receiver.sock = MagicMock()
     receiver.sock.getsockopt.return_value = actual

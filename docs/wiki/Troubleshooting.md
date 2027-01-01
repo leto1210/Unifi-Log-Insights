@@ -94,7 +94,7 @@ When the receiver's port closes, a UniFi gateway stops sending for about 60 seco
 The receiver asks for 4 MB, but the Docker host's `net.core.rmem_max` caps it (often at 208 KB). If so, this warning appears at boot:
 
 ```text
-UDP receive buffer capped at 425984 bytes: log bursts (e.g. after a restart) may be dropped.
+UDP receive buffer capped at 212992 bytes: log bursts (e.g. after a restart) may be dropped.
 ```
 
 Raise the limit **on the Docker host** (not in the container), make it persistent, then restart the container:
